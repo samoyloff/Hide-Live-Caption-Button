@@ -31,7 +31,7 @@ if [ -s pending ]; then
 fi
 fix=-1
 case "$ver" in
-  v2.1|v2.2|v2.2.1)
+  v1.1.1|v1.2.0|v1.2.1|v2.1|v2.2|v2.2.1)
     [ -s "$M/observer.state" ] && [ -s "$M/listener.pid" ] || fail 'Наблюдатель ещё не запущен.'
     read -r state _ fix <"$M/observer.state"
     read -r watcher <"$M/listener.pid"
@@ -50,7 +50,7 @@ case "$ver" in
     pids=$(ps -A -w -o PID,ARGS | awk -v file="$M/service.sh" '$NF==file {print $1;exit}')
     [ -n "$pids" ] || fail 'Не найден работающий service.sh версии 1.0.'
     ;;
-  *) fail "Нужна версия v1.0, v2.1, v2.2 или v2.2.1. Сейчас $ver." ;;
+  *) fail "Эта версия не поддерживается. Сейчас $ver." ;;
 esac
 hz=$(getconf CLK_TCK) || hz=100
 ticks=0; proc=''

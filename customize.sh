@@ -1,22 +1,27 @@
-[ "$API" -ge 34 ] || abort "Нужен Android 14 или новее."
-[ -x /system/bin/toybox ] || abort "В системе отсутствует toybox."
-/system/bin/toybox inotifyd --help >/dev/null 2>&1 || abort "В системе отсутствует inotifyd."
-for cw_script in boot-completed.sh action.sh on-event.sh; do
+[ "$API" -ge 34 ] || abort 'Нужен Android 14 или новее.'
+[ -s "$MODPATH/runtime.sh" ] || abort 'Нет runtime.sh в ZIP.'
+. "$MODPATH/runtime.sh"
+for cw_script in boot-completed.sh action.sh uninstall.sh; do
     set_perm "$MODPATH/$cw_script" 0 0 0755 || abort "Ошибка доступа к $cw_script"
 done
-for cw_script in runtime.sh launch.sh; do
-    [ -s "$MODPATH/$cw_script" ] || abort "Нет $cw_script в ZIP."
-done
-cw_hash=$(sha256sum "$MODPATH/CaptionWatch.apk" 2>/dev/null)
-[ "${cw_hash%% *}" = 4b166d8c67f609e6181e416c74d7cff57041ea1e852688359b5b38b2461279c2 ] ||
-    abort "Не удалось подтвердить целостность CaptionWatch.apk из ZIP."
-ui_print "Устанавливаю CaptionWatch для основного профиля Android."
-ui_print "Приложению не нужны root, микрофон и доступ к сети."
-cw_size=$(wc -c < "$MODPATH/CaptionWatch.apk" | tr -d '[:space:]')
-cw_result=$(cat "$MODPATH/CaptionWatch.apk" | /system/bin/cmd package install --user 0 -r -S "$cw_size" 2>&1)
-cw_rc=$?
-ui_print "$cw_result"
-[ "$cw_rc" = 0 ] && printf '%s\n' "$cw_result" | tr -d '\r' | grep -qx 'Success' ||
-    abort "Android не подтвердил установку CaptionWatch."
-ui_print "После перезагрузки разблокируйте телефон и нажмите «Действие»."
-ui_print "При удалении модуля удалите и приложение CaptionWatch через настройки."
+cw_hash_matches "$MODPATH/CaptionWatch.apk" || abort 'Неверный SHA-256 файла CaptionWatch.apk.'
+ui_print 'Hide Live Caption Button 1.3.0 • основной профиль Android'
+ui_print 'CaptionWatch получает WRITE_SECURE_SETTINGS. Это широкое право на изменение системных настроек.'
+ui_print 'В этой сборке приложение меняет только показ кнопки автосубтитров.'
+if ! cw_verified; then
+    cw_size=$(wc -c <"$MODPATH/CaptionWatch.apk" | tr -d '[:space:]')
+    result=$(cat "$MODPATH/CaptionWatch.apk" | /system/bin/cmd package install --user 0 -r -S "$cw_size" 2>&1)
+    rc=$?
+    ui_print "$result"
+    [ "$rc" = 0 ] && printf '%s\n' "$result" | tr -d '\r' | grep -qx Success ||
+        abort 'Android не подтвердил установку CaptionWatch.'
+    cw_verified || { sleep 1; cw_verified; } ||
+        abort "APK не подтверждён ($cw_error). Разрешение не выдано."
+fi
+# Grant only during explicit installation, after comparing installed bytes.
+cw_grant=$(cw_cmd package grant --user 0 "$cw_pkg" "$cw_permission")
+rc=$?
+case "$cw_grant" in *'Exception'*|*'Error:'*|*'Permission Denial'*|*'Failure'*) rc=1 ;; esac
+[ "$rc" = 0 ] || { ui_print "$cw_grant"; abort 'Нет WRITE_SECURE_SETTINGS. Для отката удалите CaptionWatch и установите ZIP 1.2.1.'; }
+ui_print 'Перезагрузите телефон. Откройте «Действие» и проверьте READY и значение 0.'
+ui_print 'После удаления модуля удалите также CaptionWatch в настройках Android.'

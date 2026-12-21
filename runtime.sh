@@ -1,43 +1,78 @@
 #!/system/bin/sh
-# Sourced only from the module directory, never from application storage.
-# Shared constants below are also referenced from launch.sh.
-umask 077
+# Shared by the installer, boot, diagnostics and the removal hook.
+# shellcheck disable=SC2034
 cw_pkg=local.captionwatch.volume
-cw_dir=/data/user_de/0/local.captionwatch.volume
+cw_component=local.captionwatch.volume/.WatchService
+cw_permission=android.permission.WRITE_SECURE_SETTINGS
+cw_sha=4c68de263391efe741e8acdedfb114d81bc9d3ddbafddc5f654ad179fc5ae711
 cw_key=odi_captions_volume_ui_enabled
-cw_want=4b166d8c67f609e6181e416c74d7cff57041ea1e852688359b5b38b2461279c2
 
-# shellcheck disable=SC2034  # Constants consumed in the other module scripts.
-readonly cw_pkg cw_dir cw_key cw_want
-
-enabled() {
-    [ -f module.prop ] && [ ! -e remove ] && [ ! -e disable ] && [ ! -e update ]
+cw_enabled() {
+    [ -s module.prop ] && [ ! -e remove ] && [ ! -e disable ] && [ ! -e update ]
 }
 
-# Use via command substitution. Pass only /dev/null and a pipe to system services.
-android_cmd() {
+# Use via command substitution. Binder must not inherit a log in /data/adb.
+cw_cmd() {
     /system/bin/cmd "$@" </dev/null 2>&1
 }
 
-key_value() {
-    raw_value=$(android_cmd settings --user 0 get secure "$cw_key") || return 1
-    case "$raw_value" in
-        0|1|null) printf '%s\n' "$raw_value" ;;
-        *) printf '%s\n' "$raw_value" | tr -d '\r' | awk '/^(0|1|null)$/ {v=$0; n++} END{if(n==1) print v; else exit 1}' ;;
-    esac
+cw_hash_matches() {
+    [ -f "$1" ] && cw_digest=$(sha256sum "$1" 2>/dev/null) &&
+        [ "${cw_digest%% *}" = "$cw_sha" ]
 }
 
-read_state() {
-    state=OFF events=0 fixes=0
-    if [ -s observer.state ]; then
-        read -r state events fixes <observer.state || state=OFF
-        case "$events" in ''|*[!0-9]*) events=0 ;; esac
-        case "$fixes" in ''|*[!0-9]*) fixes=0 ;; esac
+# Accept exactly one APK, no split packages. Never source any app files.
+cw_resolve() {
+    printf '%s\n' "$1" | awk '
+        {sub(/\r$/, ""); sub(/^[ \t]+/, ""); sub(/[ \t]+$/, "")}
+        /^package:\// {n++; if (/\/base[.]apk$/) path=substr($0,9)}
+        END {if(n==1 && path!="") print path; else if(n>1) print "SPLIT"}'
+}
+
+cw_verified() {
+    cw_error=NO_PACKAGE
+    cw_reply=$(cw_cmd package path --user 0 "$cw_pkg")
+    cw_path=$(cw_resolve "$cw_reply")
+    if [ -z "$cw_path" ]; then
+        cw_alt=$(/system/bin/pm path --user 0 "$cw_pkg" </dev/null 2>&1)
+        cw_path=$(cw_resolve "$cw_alt")
+        if [ -z "$cw_path" ]; then
+            case "$cw_reply $cw_alt" in
+                *'Broken pipe'*|*'calling service'*|*'find service'*|*'DeadObjectException'*) cw_error=PACKAGE_SERVICE ;;
+                *'Permission'*|*'SecurityException'*) cw_error=PACKAGE_DENIED ;;
+            esac
+            return 1
+        fi
     fi
+    cw_error=APK_DIFF
+    [ "$cw_path" != SPLIT ] && cw_hash_matches "$cw_path" || return 1
+    cw_error=''
 }
 
-write_state() {
-    state=$1
-    printf '%s %s %s\n' "$state" "$events" "$fixes" >"observer.$$.tmp" &&
-        mv -f "observer.$$.tmp" observer.state
+cw_start() {
+    cw_enabled || { cw_error=DISABLED; return 1; }
+    cw_error=SERVICE_ERROR
+    cw_reply=$(cw_cmd activity start-foreground-service --user 0 -n "$cw_component") || return 1
+    case "$cw_reply" in
+        *'Error:'*|*'Exception'*|*'Permission Denial'*|*'not allowed'*) return 1 ;;
+    esac
+    cw_error=''
+}
+
+# Only run on request. The service prints four fixed fields, never shell code.
+cw_status() {
+    cw_status_line=$(/system/bin/dumpsys -t 5 activity --user 0 service "$cw_component" </dev/null 2>&1 |
+      awk '$1=="CW3" && NF==5 && $2~/^[A-Z_]+$/ && $3~/^[0-9]+$/ && $4~/^[0-9]+$/ && $5~/^[0-9]+$/ {print $2,$3,$4,$5}')
+    [ -n "$cw_status_line" ] || return 1
+    read -r cw_state cw_events cw_fixes cw_errors <<FIELDS
+$cw_status_line
+FIELDS
+}
+
+cw_key_value() {
+    cw_value=$(cw_cmd settings --user 0 get secure "$cw_key") || return 1
+    case "$cw_value" in
+        0|1|null) printf '%s\n' "$cw_value" ;;
+        *) printf '%s\n' "$cw_value" | awk '{sub(/\r$/, "")} /^(0|1|null)$/ {v=$0;n++} END{if(n==1)print v;else exit 1}' ;;
+    esac
 }

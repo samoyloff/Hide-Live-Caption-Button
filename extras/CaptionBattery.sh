@@ -31,6 +31,14 @@ if [ -s pending ]; then
 fi
 fix=-1
 case "$ver" in
+  v1.3.0|v3.0.0)
+    pids=$(pidof local.captionwatch.volume)
+    [ -n "$pids" ] || fail 'CaptionWatch остановлен. Нажми «Действие» в KernelSU Next.'
+    snap=$(dumpsys -t 5 activity --user 0 service local.captionwatch.volume/.WatchService |
+      awk '$1=="CW3" && $2=="READY" && $4~/^[0-9]+$/ {print $4;exit}')
+    case "$snap" in ''|*[!0-9]*) fail 'Нет подтверждения READY. Проверь «Действие» в KernelSU Next.' ;; esac
+    fix=$snap
+    ;;
   v1.1.1|v1.2.0|v1.2.1|v2.1|v2.2|v2.2.1)
     [ -s "$M/observer.state" ] && [ -s "$M/listener.pid" ] || fail 'Наблюдатель ещё не запущен.'
     read -r state _ fix <"$M/observer.state"

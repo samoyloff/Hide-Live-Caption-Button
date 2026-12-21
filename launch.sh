@@ -86,7 +86,7 @@ check_package() {
     digest=${digest%% *}
     [ "$digest" = "$cw_want" ] || {
         short=$(printf '%s' "$digest" | cut -c1-12)
-        fail_state APK_DIFF "Установленный APK отличается. SHA-256 начинается с $short, ожидалось fb6e9b209327."
+        fail_state APK_DIFF "Установленный APK отличается. SHA-256 начинается с $short, ожидалось 4b166d8c67f6."
         return 1
     }
     note "APK проверен ($method)."

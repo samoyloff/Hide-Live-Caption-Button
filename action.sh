@@ -1,6 +1,6 @@
 #!/system/bin/sh
 case "$0" in */*) cd "${0%/*}" || exit 1 ;; esac
-echo 'Hide Live Caption Button 2.2.1'
+echo 'Hide Live Caption Button 1.2.1'
 . ./launch.sh || exit 1
 if ! enabled; then
     echo 'Модуль выключен или ожидает применения изменений. Проверьте его состояние и перезагрузите телефон.'

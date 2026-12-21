@@ -1,6 +1,6 @@
 id=hide_caption_shortcut
 name=Hide Live Caption Button
-version=v2.2.1
+version=v1.2.1
 versionCode=5
 author=OpenAI
 description=Скрывает кнопку автосубтитров под ползунком громкости. Если система включает её снова, модуль автоматически убирает кнопку. Сами субтитры остаются доступны. Нажмите «Действие» для проверки.

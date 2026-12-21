@@ -8,7 +8,7 @@ for cw_script in runtime.sh launch.sh; do
     [ -s "$MODPATH/$cw_script" ] || abort "Нет $cw_script в ZIP."
 done
 cw_hash=$(sha256sum "$MODPATH/CaptionWatch.apk" 2>/dev/null)
-[ "${cw_hash%% *}" = fb6e9b209327573f95dea8adf00814f26ebc2860a1b707426cb3c901fbcb9fe4 ] ||
+[ "${cw_hash%% *}" = 4b166d8c67f609e6181e416c74d7cff57041ea1e852688359b5b38b2461279c2 ] ||
     abort "Не удалось подтвердить целостность CaptionWatch.apk из ZIP."
 ui_print "Устанавливаю CaptionWatch для основного профиля Android."
 ui_print "Приложению не нужны root, микрофон и доступ к сети."

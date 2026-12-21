@@ -5,7 +5,7 @@ umask 077
 cw_pkg=local.captionwatch.volume
 cw_dir=/data/user_de/0/local.captionwatch.volume
 cw_key=odi_captions_volume_ui_enabled
-cw_want=fb6e9b209327573f95dea8adf00814f26ebc2860a1b707426cb3c901fbcb9fe4
+cw_want=4b166d8c67f609e6181e416c74d7cff57041ea1e852688359b5b38b2461279c2
 
 # shellcheck disable=SC2034  # Constants consumed in the other module scripts.
 readonly cw_pkg cw_dir cw_key cw_want

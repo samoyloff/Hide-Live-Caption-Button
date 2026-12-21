@@ -6,67 +6,83 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.database.ContentObserver;
-import android.net.Uri;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.os.UserManager;
 import android.provider.Settings;
-import android.util.Log;
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
+import android.view.accessibility.CaptioningManager;
+import java.io.FileDescriptor;
+import java.io.PrintWriter;
 
-/** No network, root, Binder interface or settings-write permission. */
-public final class WatchService extends Service {
-    private static final String CHANNEL = "observer";
+/** Single, non-exported service. No shell, wake locks, files or network. */
+public final class WatchService extends Service implements ButtonGuard.Button, Runnable {
     private static final String KEY = "odi_captions_volume_ui_enabled";
+    private static final String PERMISSION = "android.permission.WRITE_SECURE_SETTINGS";
+    private static final String CHANNEL = "observer";
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Runnable changed = new Runnable() {
-        @Override public void run() { signal("cw-change"); }
-    };
-    private final ContentObserver observer = new ContentObserver(main) {
-        @Override public void onChange(boolean self, Uri uri) { onChange(self); }
-        @Override public void onChange(boolean self) {
-            main.removeCallbacks(changed);
-            main.postDelayed(changed, 150);
-        }
-    };
-    private File dir;
+    private final ButtonGuard guard = new ButtonGuard(this);
+    private CaptioningManager captions;
     private boolean registered;
+    private boolean queued;
 
-    // Closing a private file signals the module. No commands or values are exchanged.
-    private void signal(String name) {
-        try (FileOutputStream stream = new FileOutputStream(new File(dir, name))) {
-            stream.write(1);
-        } catch (IOException e) {
-            Log.e("CaptionWatch", "Signal failed", e);
+    private final ContentObserver observer = new ContentObserver(main) {
+        @Override public void onChange(boolean selfChange) {
+            if (!registered) return;
+            guard.changes++;
+            if (!queued) queued = main.post(WatchService.this);
         }
+    };
+
+    @Override public boolean isShown() {
+        // Public API for the volume shortcut. Direct reads of this hidden
+        // Secure key can be restricted even when writing is permitted.
+        return captions.isSystemAudioCaptioningUiEnabled();
+    }
+
+    @Override public boolean hide() {
+        // The only write site. No key or value comes from an intent.
+        return Settings.Secure.putInt(getContentResolver(), KEY, 0);
+    }
+
+    @Override public void run() {
+        queued = false;
+        if (!registered) return;
+        long delay = guard.reconcile(SystemClock.elapsedRealtime());
+        if (delay > 0) queued = main.postDelayed(this, delay);
     }
 
     @Override public void onCreate() {
         super.onCreate();
-        dir = createDeviceProtectedStorageContext().getDataDir();
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CHANNEL,
-                "Наблюдение за кнопкой", NotificationManager.IMPORTANCE_LOW));
-        Intent stop = new Intent(this, WatchService.class).setAction("stop");
-        PendingIntent pi = PendingIntent.getService(this, 0, stop, PendingIntent.FLAG_IMMUTABLE);
-        Notification n = new Notification.Builder(this, CHANNEL)
+                "Кнопка автосубтитров", NotificationManager.IMPORTANCE_LOW));
+        PendingIntent stop = PendingIntent.getService(this, 0,
+                new Intent(this, WatchService.class).setAction("stop"), PendingIntent.FLAG_IMMUTABLE);
+        startForeground(1, new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_menu_view)
-                .setContentTitle("CaptionWatch")
-                .setContentText("Слежение за кнопкой субтитров в панели громкости")
-                .setOnlyAlertOnce(true).setOngoing(true)
+                .setContentTitle("Hide Live Caption Button")
+                .setContentText("Скрытие кнопки автосубтитров в панели громкости")
+                .setOngoing(true).setOnlyAlertOnce(true)
                 .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,
-                        "Остановить", pi).build()).build();
-        startForeground(1, n);
+                        "Остановить", stop).build()).build());
+        if (!getSystemService(UserManager.class).isSystemUser()
+                || checkSelfPermission(PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+            guard.state = "NO_PERMISSION";
+            stopSelf();
+            return;
+        }
         try {
+            captions = getSystemService(CaptioningManager.class);
+            if (captions == null) throw new IllegalStateException("CaptioningManager unavailable");
             getContentResolver().registerContentObserver(Settings.Secure.getUriFor(KEY),
                     false, observer);
             registered = true;
         } catch (RuntimeException e) {
-            signal("cw-error");
-            Log.e("CaptionWatch", "Cannot register ContentObserver", e);
+            guard.state = "REGISTER_ERROR";
             stopSelf();
         }
     }
@@ -76,15 +92,23 @@ public final class WatchService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        signal("cw-ready");
+        if (!queued) run();
         return START_STICKY;
     }
+
+    // Used only on demand by "dumpsys activity ... service". Read-only.
+    @Override protected void dump(FileDescriptor fd, PrintWriter out, String[] args) {
+        out.println("CW3 " + guard.state + " " + guard.changes + " " + guard.fixes
+                + " " + guard.errors);
+    }
+
     @Override public IBinder onBind(Intent intent) { return null; }
+
     @Override public void onDestroy() {
         if (registered) {
+            registered = false;
+            main.removeCallbacks(this);
             getContentResolver().unregisterContentObserver(observer);
-            main.removeCallbacks(changed);
-            signal("cw-stop");
         }
         super.onDestroy();
     }
